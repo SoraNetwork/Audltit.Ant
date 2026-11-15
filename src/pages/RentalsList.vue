@@ -448,7 +448,7 @@ const fetchList = async () => {
 
 const formatMoney = (value?: number | null) => {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '-';
-  return `￥${Number(value).toFixed(1)}`;
+  return `￥${Number(value).toFixed(2)}`;
 };
 
 const rentalDays = (record: Rental) => {
@@ -472,40 +472,9 @@ const itemSummary = (record: Rental) => {
   return items.length <= 3 ? items.join('；') : `${items.slice(0, 3).join('；')} 等 ${items.length} 件`;
 };
 
-const pricedExportItems = (record: Rental) =>
-  (record.items || []).filter(item => Number(item.perItemPrice ?? 0) > 0);
-
-const exportItemLabel = (item: Rental['items'][number]) =>
-  [item.itemShortIdSnapshot, item.itemNameSnapshot].filter(Boolean).join(' / ') || '-';
-
-const exportItemSummary = (record: Rental) => {
-  const items = pricedExportItems(record).map(exportItemLabel);
-  return items.join('；');
-};
-
 const toCurrencyCents = (value?: number | null) => {
   const amount = Number(value ?? 0);
   return Number.isFinite(amount) ? Math.round(amount * 100) : 0;
-};
-
-const allocateExportItemAmounts = (record: Rental, items: Rental['items']) => {
-  if (items.length === 0) return [];
-
-  const deductionCents = toCurrencyCents(record.totalShippingFee) + toCurrencyCents(record.otherFee);
-  const deductionPerItem = Math.floor(deductionCents / items.length);
-  const deductionRemainder = deductionCents % items.length;
-  const amounts = items.map((item, index) =>
-    toCurrencyCents(item.perItemPrice)
-      - deductionPerItem
-      - (index < deductionRemainder ? 1 : 0)
-  );
-
-  // 用最后一件承担分币及历史数据差额，保证明细合计严格等于后端核算金额。
-  const targetCents = toCurrencyCents(record.accountedAmount);
-  const allocatedCents = amounts.reduce((sum, amount) => sum + amount, 0);
-  amounts[amounts.length - 1] += targetCents - allocatedCents;
-
-  return amounts.map(amount => amount / 100);
 };
 
 const refreshPendingSfRoutes = async () => {
@@ -575,17 +544,7 @@ const confirmBatchSettlement = () => {
 };
 
 const exportRentalsXlsx = () => {
-  const maxItemCount = Math.max(0, ...sortedRentals.value.map(record => pricedExportItems(record).length));
   const rows = sortedRentals.value.map(record => {
-    const items = pricedExportItems(record);
-    const itemAmounts = allocateExportItemAmounts(record, items);
-    const itemDetails: Record<string, string | number> = {};
-    for (let index = 0; index < maxItemCount; index += 1) {
-      const item = items[index];
-      itemDetails[`物品信息${index + 1}`] = item ? exportItemLabel(item) : '';
-      itemDetails[`金额${index + 1}`] = item ? itemAmounts[index] : '';
-    }
-
     return {
       租赁单号: record.rentalNumber,
       状态: rentalDisplayStatusText(record),
@@ -595,19 +554,18 @@ const exportRentalsXlsx = () => {
       预计结束: formatDateTime(record.expectedEndDate, 'YYYY-MM-DD') || '',
       预计回货: formatDateTime(record.expectedReturnDate, 'YYYY-MM-DD') || '',
       续租意愿: renewalIntentText(record),
-      物品信息: exportItemSummary(record),
+      物品信息: (record.items || []).map(item => `${item.itemShortIdSnapshot || '-'} / ${item.itemNameSnapshot || '-'}`).join('；'),
       平台订单号: record.platformOrderNo || '',
       到账账户: record.paymentAccount || '未填写',
       总价: record.totalPrice ?? 0,
       押金: record.deposit ?? 0,
-      运费: record.totalShippingFee ?? 0,
-      其他费用: record.otherFee ?? 0,
+      运费成本: record.totalShippingFee ?? 0,
+      其他成本: record.otherFee ?? 0,
       核算金额: toCurrencyCents(record.accountedAmount) / 100,
       日均价格: dailyAccountedAmount(record),
       负责人: record.assignedTo || '',
       创建人: record.createdBy || '',
       创建时间: formatDateTime(record.createdAt) || '',
-      ...itemDetails,
     };
   });
 

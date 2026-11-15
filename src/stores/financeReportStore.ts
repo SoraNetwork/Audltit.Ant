@@ -74,6 +74,10 @@ export const useFinanceReportStore = defineStore('financeReport', {
     error: null,
   }),
   actions: {
+    async updateCosts(items: { rentalId: string; shippingCost?: number | null; otherCost?: number | null }[]) {
+      await apiClient.put('/finance-reports/costs', { items });
+    },
+
     async fetchReports(from?: string, to?: string) {
       this.loading = true;
       this.error = null;

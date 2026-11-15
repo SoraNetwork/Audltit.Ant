@@ -23,8 +23,8 @@
         <a-descriptions-item label="实际结束">{{ formatDate(rental.actualEndDate) || '-' }}</a-descriptions-item>
         <a-descriptions-item label="总价">{{ formatMoney(rental.totalPrice) }}</a-descriptions-item>
         <a-descriptions-item label="押金">{{ formatMoney(rental.deposit) || '-' }}</a-descriptions-item>
-        <a-descriptions-item label="运费合计">{{ formatMoney(rental.totalShippingFee) }}</a-descriptions-item>
-        <a-descriptions-item label="其他费用">{{ formatMoney(rental.otherFee) }}</a-descriptions-item>
+        <a-descriptions-item label="运费成本合计">{{ formatMoney(rental.totalShippingFee) }}</a-descriptions-item>
+        <a-descriptions-item label="其他成本">{{ formatMoney(rental.otherFee) }}</a-descriptions-item>
         <a-descriptions-item label="核算金额">{{ formatMoney(rental.accountedAmount) }}</a-descriptions-item>
         <a-descriptions-item label="日均核算">{{ formatMoney(dailyAccountedAmount) }}</a-descriptions-item>
         <a-descriptions-item label="平台订单号">{{ rental.platformOrderNo || '-' }}</a-descriptions-item>
@@ -110,8 +110,8 @@
           <div class="rental-mobile-section-title">金额与订单</div>
           <div class="rental-mobile-key-values">
             <div><span>押金</span><strong>{{ formatMoney(rental.deposit) || '-' }}</strong></div>
-            <div><span>运费合计</span><strong>{{ formatMoney(rental.totalShippingFee) || '-' }}</strong></div>
-            <div><span>其他费用</span><strong>{{ formatMoney(rental.otherFee) || '-' }}</strong></div>
+            <div><span>运费成本合计</span><strong>{{ formatMoney(rental.totalShippingFee) || '-' }}</strong></div>
+            <div><span>其他成本</span><strong>{{ formatMoney(rental.otherFee) || '-' }}</strong></div>
             <div><span>平台订单号</span><strong>{{ rental.platformOrderNo || '-' }}</strong></div>
             <div><span>到账账户</span><strong>{{ rental.paymentAccount || '未填写' }}</strong></div>
           </div>
@@ -227,7 +227,7 @@
                 </template>
                 <span v-else>-</span>
               </a-descriptions-item>
-              <a-descriptions-item label="物品分账" :span="isMobile ? 1 : 2">
+              <a-descriptions-item label="所有人分成（按单）" :span="isMobile ? 1 : 2">
                 <template v-if="settlementInfo.ownerShares.length">
                   <a-space wrap>
                     <a-tag v-for="(share, index) in settlementInfo.ownerShares" :key="`${index}-${share.ownerName || 'none'}-${share.itemShortId || share.itemName || 'item'}-${share.amount}`">
@@ -297,9 +297,6 @@
               <template v-else-if="column.key === 'returnCondition'">
                 {{ returnConditionText(record.returnCondition) }}
               </template>
-              <template v-else-if="column.key === 'perItemPrice'">
-                {{ formatMoney(record.perItemPrice) || '-' }}
-              </template>
               <template v-else-if="column.key === 'itemShortIdSnapshot'">
                 <span v-if="record.itemId">{{ record.itemShortIdSnapshot }}</span>
                 <a-tag v-else color="orange">待发货不确定物品</a-tag>
@@ -317,7 +314,6 @@
               </div>
               <div class="rental-item-mobile-name">{{ item.itemNameSnapshot || '-' }}</div>
               <div v-if="hasRentalItemMeta(item)" class="rental-item-mobile-meta">
-                <span v-if="hasRentalItemPrice(item)">单价：{{ formatMoney(item.perItemPrice) }}</span>
                 <span v-if="item.returnedAt">归还：{{ formatDateTime(item.returnedAt) }}</span>
               </div>
               <div v-if="item.listingRemarks" class="rental-item-mobile-remarks">平台备注：{{ item.listingRemarks }}</div>
@@ -823,13 +819,10 @@
         <a-date-picker v-model:value="renewForm.expectedEndDate" style="width: 100%" />
       </a-form-item>
       <a-form-item label="续租金额" required>
-        <a-input-number v-model:value="renewForm.totalPrice" :min="0" :step="0.1" :precision="1" style="width: 100%" />
+        <a-input-number v-model:value="renewForm.totalPrice" :min="0" :step="0.01" :precision="2" style="width: 100%" />
       </a-form-item>
       <a-form-item label="押金">
         <a-input-number v-model:value="renewForm.deposit" :min="0" :step="0.1" :precision="1" style="width: 100%" />
-      </a-form-item>
-      <a-form-item label="其他费用">
-        <a-input-number v-model:value="renewForm.otherFee" :min="0" :step="0.1" :precision="1" style="width: 100%" />
       </a-form-item>
       <a-form-item label="核算金额">
         <a-input :value="formatMoney(renewAccountedAmount)" disabled />
@@ -885,25 +878,13 @@
           :size="isMobile ? 'large' : 'middle'"
           :max-tag-count="isMobile ? 'responsive' : undefined"
           class="item-picker-select"
-          @change="ensureSelectedRentalItemPrices"
         />
-        <div v-if="selectedRentalItemEntries.length" class="item-price-list">
-          <div v-for="entry in selectedRentalItemEntries" :key="entry.id" class="item-price-row">
-            <div class="item-price-name">
+        <div v-if="selectedRentalItemEntries.length" class="selected-item-list">
+          <div v-for="entry in selectedRentalItemEntries" :key="entry.id" class="selected-item-row">
+            <div class="selected-item-name">
               <strong>{{ entry.shortId }}</strong>
               <span>{{ entry.name }}</span>
             </div>
-            <a-input-number
-              :value="selectedRentalItemPrices[entry.id] ?? 0"
-              :min="0"
-              :step="0.1"
-              :precision="1"
-              :size="isMobile ? 'large' : 'middle'"
-              addon-before="￥"
-              placeholder="对应金额"
-              class="item-price-input"
-              @change="setSelectedRentalItemPrice(entry.id, $event)"
-            />
             <a-button
               :size="isMobile ? 'large' : 'middle'"
               type="link"
@@ -970,32 +951,13 @@
                 <a-button :size="isMobile ? 'large' : 'middle'" type="link" danger @click="removeRentalDefinition(entry.id)">移除</a-button>
               </div>
             </div>
-            <div class="definition-price-list">
-              <label v-for="index in entry.quantity || 0" :key="`${entry.id}-${index}`">
-                <span>第 {{ index }} 件金额</span>
-                <a-input-number
-                  :value="selectedRentalDefinitionPrices[entry.id]?.[index - 1] ?? 0"
-                  :min="0"
-                  :step="0.1"
-                  :precision="1"
-                  :size="isMobile ? 'large' : 'middle'"
-                  addon-before="￥"
-                  placeholder="对应金额"
-                  @change="setRentalDefinitionPrice(entry.id, index - 1, $event)"
-                />
-              </label>
-            </div>
           </div>
         </div>
       </a-form-item>
-      <div class="item-picker-total">
-        <span>当前金额合计</span>
-        <strong>{{ formatMoney(selectedRentalItemPriceTotal) }}</strong>
-      </div>
       <a-alert
         type="info"
         show-icon
-        :message="`当前选中 ${selectedRentalItemTotal} 件；未单独定价的配件默认按 ￥0.0 保存，有需要时再填写对应金额。移出的物品会结束本租赁项，新增物品会按本租期检查冲突。`"
+        :message="`当前选中 ${selectedRentalItemTotal} 件。移出的物品会结束本租赁项，新增物品会按本租期检查冲突。`"
       />
     </a-form>
   </a-modal>
@@ -1094,13 +1056,10 @@
         />
       </a-form-item>
       <a-form-item label="总价">
-        <a-input-number v-model:value="editForm.totalPrice" :min="0" :step="0.1" :precision="1" style="width: 100%" />
+        <a-input-number v-model:value="editForm.totalPrice" :min="0" :step="0.01" :precision="2" style="width: 100%" />
       </a-form-item>
       <a-form-item label="押金">
         <a-input-number v-model:value="editForm.deposit" :min="0" :step="0.1" :precision="1" style="width: 100%" />
-      </a-form-item>
-      <a-form-item label="其他费用">
-        <a-input-number v-model:value="editForm.otherFee" :min="0" :step="0.1" :precision="1" style="width: 100%" />
       </a-form-item>
       <a-form-item label="核算金额">
         <a-input :value="formatMoney(editAccountedAmount)" disabled />
@@ -1366,9 +1325,7 @@ const itemPickerMode = ref<'item' | 'definition'>('item');
 const itemPickerItemKeyword = ref('');
 const itemPickerDefinitionKeyword = ref('');
 const selectedRentalItemIds = ref<string[]>([]);
-const selectedRentalItemPrices = reactive<Record<string, number | null>>({});
 const selectedRentalDefinitionQuantities = reactive<Record<number, number | null>>({});
-const selectedRentalDefinitionPrices = reactive<Record<number, Array<number | null>>>({});
 const definitionToAdd = ref<number | undefined>(undefined);
 const deletingShipmentId = ref<number | null>(null);
 const sfRoutes = ref<SfShipmentRoute[]>([]);
@@ -1494,7 +1451,6 @@ const editForm = reactive({
   renewalIntentEndDate: null as Dayjs | null,
   totalPrice: null as number | null,
   deposit: null as number | null,
-  otherFee: 0,
   shippingAddress: '',
   platformOrderNo: '',
   paymentAccount: '',
@@ -1508,7 +1464,7 @@ const editForm = reactive({
 const editAccountedAmount = computed(() =>
   Number(editForm.totalPrice || 0)
   - Number(rental.value?.totalShippingFee || 0)
-  - Number(editForm.otherFee || 0)
+  - Number(rental.value?.otherFee || 0)
 );
 
 const renewForm = reactive({
@@ -1516,12 +1472,11 @@ const renewForm = reactive({
   expectedEndDate: null as Dayjs | null,
   totalPrice: null as number | null,
   deposit: null as number | null,
-  otherFee: 0,
   notes: '',
 });
 
 const renewAccountedAmount = computed(() =>
-  Number(renewForm.totalPrice || 0) - Number(renewForm.otherFee || 0)
+  Number(renewForm.totalPrice || 0)
 );
 
 const rentalDays = computed(() => {
@@ -1604,7 +1559,6 @@ const toggleCarrierEntry = () => {
 const itemColumns = [
   { title: '商品 ID', dataIndex: 'itemShortIdSnapshot', key: 'itemShortIdSnapshot' },
   { title: '名称', dataIndex: 'itemNameSnapshot', key: 'itemNameSnapshot' },
-  { title: '单价', dataIndex: 'perItemPrice', key: 'perItemPrice', width: 120 },
   { title: '平台备注', dataIndex: 'listingRemarks', key: 'listingRemarks' },
   { title: '归还时间', dataIndex: 'returnedAt', key: 'returnedAt', width: 180 },
   { title: '归还状态', dataIndex: 'returnCondition', key: 'returnCondition', width: 140 },
@@ -1732,31 +1686,6 @@ const selectedRentalItemTotal = computed(() =>
   effectiveItemPickerMode.value === 'definition'
     ? selectedRentalDefinitionIds.value.length
     : selectedRentalItemIds.value.length
-);
-
-const selectedRentalItemPriceValues = computed<Array<number | null>>(() => {
-  if (effectiveItemPickerMode.value === 'definition') {
-    return selectedRentalDefinitionEntries.value.flatMap(entry =>
-      selectedRentalDefinitionPrices[entry.id]?.slice(0, entry.quantity || 0)
-      ?? Array.from({ length: entry.quantity || 0 }, () => 0)
-    );
-  }
-
-  return selectedRentalItemIds.value.map(itemId => selectedRentalItemPrices[itemId] ?? 0);
-});
-
-const selectedRentalItemPricesComplete = computed(() =>
-  selectedRentalItemPriceValues.value.length === selectedRentalItemTotal.value
-  && selectedRentalItemPriceValues.value.every(value =>
-    value !== null && Number.isFinite(Number(value))
-  )
-);
-
-const selectedRentalItemPriceTotal = computed(() =>
-  selectedRentalItemPriceValues.value.reduce<number>(
-    (sum, value) => sum + Number(value ?? 0),
-    0
-  )
 );
 
 const hasDeliveredOutbound = computed(() =>
@@ -1890,11 +1819,10 @@ const onEditNativeDate = (field: EditDateField, event: Event) => {
 
 const formatMoney = (value?: number | null) => {
   if (value === null || value === undefined) return '';
-  return `￥${Number(value).toFixed(1)}`;
+  return `￥${Number(value).toFixed(2)}`;
 };
 
-const hasRentalItemPrice = (item: RentalItem) => item.perItemPrice !== null && item.perItemPrice !== undefined;
-const hasRentalItemMeta = (item: RentalItem) => hasRentalItemPrice(item) || !!item.returnedAt;
+const hasRentalItemMeta = (item: RentalItem) => !!item.returnedAt;
 
 const resetShipForm = (direction: ShipmentDirection) => {
   manualCarrierEntry.value = false;
@@ -2008,7 +1936,6 @@ const openRenew = () => {
   renewForm.expectedEndDate = startDate.add(Math.max(0, rentalDays.value - 1), 'day');
   renewForm.totalPrice = rental.value.totalPrice ?? null;
   renewForm.deposit = rental.value.deposit ?? null;
-  renewForm.otherFee = 0;
   renewForm.notes = '';
   renewVisible.value = true;
 };
@@ -2298,7 +2225,7 @@ const deleteShipment = async (shipment: RentalShipment) => {
   try {
     rental.value = await rentalStore.deleteShipment(rental.value.id, shipment.id);
     sfRoutes.value = sfRoutes.value.filter(route => route.shipmentId !== shipment.id);
-    message.success('物流已删除，订单状态与运费合计已重新计算');
+    message.success('物流已删除，订单信息已更新');
     await load();
   } catch (err: any) {
     message.error(err?.response?.data || err?.message || '物流删除失败');
@@ -2318,7 +2245,7 @@ const confirmDeleteShipment = (shipment: RentalShipment) => {
 
   Modal.confirm({
     title: '确认删除这条物流？',
-    content: `${shipmentDirectionText(shipment.direction)} · ${shipment.carrier || '未知物流'} · ${shipment.trackingNumber || '无运单号'}（${feeText}）。${stateHint}运费合计会自动重算。`,
+    content: `${shipmentDirectionText(shipment.direction)} · ${shipment.carrier || '未知物流'} · ${shipment.trackingNumber || '无运单号'}（${feeText}）。${stateHint}`,
     okText: '删除物流',
     okType: 'danger',
     cancelText: '取消',
@@ -2383,15 +2310,10 @@ const resetSelectedRentalDefinitions = (counts: Record<number, number>) => {
   Object.keys(selectedRentalDefinitionQuantities).forEach(id => {
     delete selectedRentalDefinitionQuantities[Number(id)];
   });
-  Object.keys(selectedRentalDefinitionPrices).forEach(id => {
-    delete selectedRentalDefinitionPrices[Number(id)];
-  });
   Object.entries(counts).forEach(([id, quantity]) => {
     const definitionId = Number(id);
     if (definitionId > 0 && quantity > 0) {
       selectedRentalDefinitionQuantities[definitionId] = quantity;
-      selectedRentalDefinitionPrices[definitionId] =
-        Array.from({ length: quantity }, () => 0);
     }
   });
 };
@@ -2410,11 +2332,6 @@ const setRentalDefinitionQuantity = (
   if (!Number.isFinite(numericQuantity)) return;
 
   const next = Math.max(0, Math.floor(numericQuantity));
-  const prices = selectedRentalDefinitionPrices[definitionId] || [];
-  selectedRentalDefinitionPrices[definitionId] = Array.from(
-    { length: next },
-    (_, index) => prices[index] ?? 0
-  );
   selectedRentalDefinitionQuantities[definitionId] = next;
 };
 
@@ -2425,7 +2342,6 @@ const adjustRentalDefinitionQuantity = (definitionId: number, delta: number) => 
 
 const removeRentalDefinition = (definitionId: number) => {
   delete selectedRentalDefinitionQuantities[definitionId];
-  delete selectedRentalDefinitionPrices[definitionId];
 };
 
 const handleRentalDefinitionQuantityChange = (
@@ -2444,37 +2360,6 @@ const addRentalDefinition = (definitionId: number) => {
   definitionToAdd.value = undefined;
 };
 
-const setRentalDefinitionPrice = (
-  definitionId: number,
-  index: number,
-  value: number | string | null
-) => {
-  const prices = selectedRentalDefinitionPrices[definitionId]
-    || Array.from(
-      { length: selectedRentalDefinitionQuantities[definitionId] || 0 },
-      () => 0
-    );
-  prices[index] = value === null || value === '' ? 0 : Number(value);
-  selectedRentalDefinitionPrices[definitionId] = [...prices];
-};
-
-const setSelectedRentalItemPrice = (
-  itemId: string,
-  value: number | string | null
-) => {
-  selectedRentalItemPrices[itemId] =
-    value === null || value === '' ? 0 : Number(value);
-};
-
-const ensureSelectedRentalItemPrices = () => {
-  selectedRentalItemIds.value.forEach(itemId => {
-    if (selectedRentalItemPrices[itemId] === undefined
-        || selectedRentalItemPrices[itemId] === null) {
-      selectedRentalItemPrices[itemId] = 0;
-    }
-  });
-};
-
 const removeSelectedRentalItem = (itemId: string) => {
   selectedRentalItemIds.value = selectedRentalItemIds.value.filter(id => id !== itemId);
 };
@@ -2484,28 +2369,7 @@ const openItemPicker = async () => {
   itemPickerItemKeyword.value = '';
   itemPickerDefinitionKeyword.value = '';
   selectedRentalItemIds.value = [...currentActiveRentalItemIds.value];
-  Object.keys(selectedRentalItemPrices).forEach(itemId => {
-    delete selectedRentalItemPrices[itemId];
-  });
-  rental.value.items
-    .filter(item => !item.returnedAt && !!item.itemId)
-    .forEach(item => {
-      selectedRentalItemPrices[item.itemId as string] = item.perItemPrice ?? 0;
-    });
   resetSelectedRentalDefinitions(currentActiveRentalDefinitionQuantities.value);
-  const definitionPriceIndexes: Record<number, number> = {};
-  rental.value.items
-    .filter(item => !item.returnedAt && !item.itemId && !!item.itemDefinitionId)
-    .forEach(item => {
-      const definitionId = item.itemDefinitionId as number;
-      const prices = selectedRentalDefinitionPrices[definitionId] || [];
-      const priceIndex = definitionPriceIndexes[definitionId] || 0;
-      if (priceIndex < prices.length) {
-        prices[priceIndex] = item.perItemPrice ?? 0;
-      }
-      definitionPriceIndexes[definitionId] = priceIndex + 1;
-      selectedRentalDefinitionPrices[definitionId] = [...prices];
-    });
   definitionToAdd.value = undefined;
   itemPickerMode.value = !hasRentalStarted.value
     && currentActiveRentalItemIds.value.length === 0
@@ -2620,7 +2484,6 @@ const submitRenew = async (allowScheduleConflict: boolean) => {
       expectedEndDate: toRentalDatePayload(renewForm.expectedEndDate)!,
       totalPrice: Number(renewForm.totalPrice || 0),
       deposit: renewForm.deposit,
-      otherFee: Number(renewForm.otherFee || 0),
       notes: renewForm.notes.trim() || undefined,
       allowScheduleConflict,
     });
@@ -2665,35 +2528,15 @@ const submitItemPicker = async (allowScheduleConflict: boolean) => {
     return;
   }
 
-  if (!selectedRentalItemPricesComplete.value) {
-    message.error('请为每件租赁物品填写对应金额');
-    return;
-  }
-
   itemPickerSaving.value = true;
   try {
-    const itemPrices = useDefinitionMode
-      ? selectedRentalDefinitionEntries.value.flatMap(entry =>
-          (selectedRentalDefinitionPrices[entry.id] || [])
-            .slice(0, entry.quantity || 0)
-            .map(perItemPrice => ({
-              itemDefinitionId: entry.id,
-              perItemPrice: Number(perItemPrice ?? 0),
-            }))
-        )
-      : selectedRentalItemIds.value.map(itemId => ({
-          itemId,
-          perItemPrice: Number(selectedRentalItemPrices[itemId] ?? 0),
-        }));
-
     rental.value = await rentalStore.updateRentalItems(rental.value.id, {
       itemIds: useDefinitionMode ? [] : selectedRentalItemIds.value,
       itemDefinitionIds: useDefinitionMode ? selectedRentalDefinitionIds.value : [],
-      itemPrices,
       allowScheduleConflict,
     });
     itemPickerVisible.value = false;
-    message.success('租赁物品与对应金额已更新');
+    message.success('租赁物品已更新');
     await load();
   } catch (err: any) {
     if (err?.response?.status === 409 && err?.response?.data) {
@@ -2720,7 +2563,6 @@ const openEdit = () => {
   editForm.renterId = rental.value.renterId;
   editForm.totalPrice = rental.value.totalPrice ?? null;
   editForm.deposit = rental.value.deposit ?? null;
-  editForm.otherFee = rental.value.otherFee ?? 0;
   editForm.shippingAddress = rental.value.shippingAddress || '';
   editForm.platformOrderNo = rental.value.platformOrderNo || '';
   editForm.paymentAccount = rental.value.paymentAccount || '';
@@ -2784,7 +2626,6 @@ const submitEdit = async (allowScheduleConflict = false) => {
       renewalIntentEndDate: editForm.hasRenewalIntent ? toRentalDatePayload(editForm.renewalIntentEndDate) : null,
       totalPrice: editForm.totalPrice ?? undefined,
       deposit: editForm.deposit,
-      otherFee: editForm.otherFee,
       shippingAddress: editForm.shippingAddress.trim(),
       platformOrderNo: editForm.platformOrderNo.trim(),
       paymentAccount: editForm.paymentAccount.trim(),
@@ -2817,7 +2658,6 @@ const exportItemsXlsx = () => {
     RentalItemId: item.id,
     商品ID: item.itemShortIdSnapshot || '',
     名称: item.itemNameSnapshot || '',
-    单价: item.perItemPrice ?? '',
     平台备注: item.listingRemarks || '',
     归还时间: formatDateTime(item.returnedAt) || '',
     归还状态: returnConditionText(item.returnCondition),
@@ -2834,7 +2674,6 @@ const downloadItemsTemplate = () => {
     RentalItemId: item.id,
     商品ID: item.itemShortIdSnapshot || '',
     名称: item.itemNameSnapshot || '',
-    单价: item.perItemPrice ?? '',
     平台备注: item.listingRemarks || '',
   }));
 
@@ -2860,15 +2699,7 @@ const importItemsXlsx = async (file: File) => {
         payload.listingRemarks = String(remarksRaw ?? '').trim();
       }
 
-      const priceRaw = row['单价'] ?? row.perItemPrice;
-      if (priceRaw !== undefined && priceRaw !== '' && priceRaw !== null) {
-        const price = Number(priceRaw);
-        if (Number.isFinite(price) && price >= 0) {
-          payload.perItemPrice = price;
-        }
-      }
-
-      updates.push(payload);
+      if (payload.listingRemarks !== undefined) updates.push(payload);
     }
 
     if (updates.length === 0) {
@@ -2991,36 +2822,16 @@ watch(
   white-space: nowrap;
 }
 
-.definition-price-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.definition-price-list label {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 5px;
-  color: #697386;
-  font-size: 12px;
-}
-
-.definition-price-list :deep(.ant-input-number-group-wrapper),
-.definition-price-list :deep(.ant-input-number) {
-  width: 100%;
-}
-
-.item-price-list {
+.selected-item-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 10px;
 }
 
-.item-price-row {
+.selected-item-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -3029,49 +2840,23 @@ watch(
   background: #fafafa;
 }
 
-.item-price-name {
+.selected-item-name {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 2px;
 }
 
-.item-price-name strong,
-.item-price-name span {
+.selected-item-name strong,
+.selected-item-name span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.item-price-name span {
+.selected-item-name span {
   color: #697386;
   font-size: 12px;
-}
-
-.item-price-input {
-  width: 100%;
-}
-
-.item-picker-total {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 11px 12px;
-  border: 1px solid #bfdbfe;
-  border-radius: 8px;
-  background: #eff6ff;
-}
-
-.item-picker-total span {
-  color: #475569;
-  font-size: 13px;
-}
-
-.item-picker-total strong {
-  color: #1d4ed8;
-  font-size: 17px;
 }
 
 .rental-edit-form {
@@ -3662,16 +3447,11 @@ watch(
     margin-bottom: 12px;
   }
 
-  .item-price-row {
+  .selected-item-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .item-price-input {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .item-price-row > :deep(.ant-btn) {
+  .selected-item-row > :deep(.ant-btn) {
     grid-column: 2;
     grid-row: 1;
   }
@@ -3694,10 +3474,6 @@ watch(
     flex: 0 0 44px;
     width: 44px;
     padding-inline: 0;
-  }
-
-  .definition-price-list {
-    grid-template-columns: 1fr;
   }
 
   .rental-detail-card :deep(.ant-card-body) {

@@ -14,7 +14,6 @@ export interface RentalItem {
   categoryName?: string | null;
   itemShortIdSnapshot?: string | null;
   itemNameSnapshot?: string | null;
-  perItemPrice?: number | null;
   returnedAt?: string | null;
   returnCondition?: ReturnCondition | null;
   returnNotes?: string | null;
@@ -145,7 +144,6 @@ export interface CreateRentalPayload {
   };
   itemIds: string[];
   itemDefinitionIds?: number[];
-  itemPrices?: { itemId?: string; itemDefinitionId?: number; perItemPrice: number }[];
   startDate?: string;
   expectedShipDate?: string;
   expectedEndDate: string;
@@ -237,13 +235,11 @@ export interface ReturnPayload {
 export interface BulkUpdateRentalItemPayload {
   rentalItemId: number;
   listingRemarks?: string | null;
-  perItemPrice?: number | null;
 }
 
 export interface UpdateRentalItemsPayload {
   itemIds: string[];
   itemDefinitionIds?: number[];
-  itemPrices?: { itemId?: string; itemDefinitionId?: number; perItemPrice: number }[];
   allowScheduleConflict?: boolean;
 }
 

@@ -28,7 +28,7 @@ const requiredSnippets = [
   'type="date"',
   'inputmode="none"',
   'class="mobile-native-date-input"',
-  'selectedRentalItemPrices',
+  'class="selected-item-list"',
   '删除物流',
   'overflow-wrap: anywhere',
 ];
@@ -37,6 +37,9 @@ const missing = requiredSnippets.filter(snippet => !rentalDetail.includes(snippe
 
 if (rentalDetail.includes('class="mobile-detail-list"')) {
   missing.push('replace legacy mobile-detail-list with grouped mobile info sections');
+}
+if (rentalDetail.includes('selectedRentalItemPrices')) {
+  missing.push('item selection should use the rental total without per-item inputs');
 }
 
 if (missing.length > 0) {

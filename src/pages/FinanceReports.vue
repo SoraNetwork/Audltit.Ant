@@ -28,11 +28,11 @@
                 <strong>{{ formatMoney(reportStore.summary.accountedAmount) }}</strong>
               </div>
               <div class="metric">
-                <span>运费合计</span>
+                <span>运费成本合计</span>
                 <strong>{{ formatMoney(reportStore.summary.totalShippingFee) }}</strong>
               </div>
               <div class="metric">
-                <span>其他费用</span>
+                <span>其他成本</span>
                 <strong>{{ formatMoney(reportStore.summary.totalOtherFee) }}</strong>
               </div>
               <div class="metric">
@@ -84,11 +84,17 @@
           </a-tab-pane>
 
           <a-tab-pane key="detail" tab="详细">
+            <div v-if="canEditCosts" class="cost-toolbar">
+              <a-button :disabled="!costSelection.length || reportStore.loading" @click="openCostDialog">
+                批量补录成本（{{ costSelection.length }}）
+              </a-button>
+            </div>
             <a-table
               v-if="!isMobile"
               row-key="rentalId"
               :columns="detailColumns"
               :data-source="reportStore.details"
+              :row-selection="costRowSelection"
               :scroll="{ x: 1200 }"
               :pagination="{ pageSize: 20, showSizeChanger: true }"
               size="small"
@@ -121,7 +127,13 @@
                 clickable
                 @click="router.push(`/rentals/${record.rentalId}`)"
               >
-                <template #title>{{ record.rentalNumber }}</template>
+                <template #title>
+                  <span v-if="canEditCosts" @click.stop>
+                    <a-checkbox :aria-label="record.rentalNumber" :checked="costSelection.includes(record.rentalId)"
+                      @change="toggleCostSelection(record.rentalId, $event.target.checked)" />
+                  </span>
+                  {{ record.rentalNumber }}
+                </template>
                 <template #tags>
                   <a-tag>{{ rentalStatusText(record.status) }}</a-tag>
                 </template>
@@ -133,6 +145,8 @@
                   <div>物品数：{{ record.itemCount }}</div>
                   <div class="mobile-money-row">
                     <span><em>总价</em><strong>{{ formatMoney(record.totalPrice) }}</strong></span>
+                    <span><em>运费成本</em><strong>{{ formatMoney(record.totalShippingFee) }}</strong></span>
+                    <span><em>其他成本</em><strong>{{ formatMoney(record.otherFee) }}</strong></span>
                     <span><em>押金</em><strong>{{ formatMoney(record.deposit) }}</strong></span>
                     <span><em>核算</em><strong>{{ formatMoney(record.accountedAmount) }}</strong></span>
                   </div>
@@ -144,15 +158,44 @@
         </a-tabs>
       </a-spin>
     </a-card>
+    <a-modal
+      v-model:open="costDialogOpen"
+      title="批量补录成本"
+      ok-text="保存成本"
+      cancel-text="取消"
+      :width="720"
+      :confirm-loading="savingCosts"
+      :ok-button-props="{ disabled: !hasCostChanges }"
+      @ok="saveCosts"
+    >
+      <a-alert type="info" show-icon message="运费按录入的整单总额核算，未补录时取物流运费合计。留空沿用当前值，填 0 元将该项成本记为零。" />
+      <div class="cost-editor">
+        <div v-for="row in costDraft" :key="row.id" class="cost-editor-row">
+          <strong>{{ row.number }}</strong>
+          <label>
+            运费成本合计
+            <a-input-number v-model:value="row.shippingCost" :min="0" :max="999999999999.99" :precision="2"
+              :placeholder="row.currentShipping.toFixed(2)" prefix="¥" />
+          </label>
+          <label>
+            其他成本
+            <a-input-number v-model:value="row.otherCost" :min="0" :max="999999999999.99" :precision="2"
+              :placeholder="row.currentOther.toFixed(2)" prefix="¥" />
+          </label>
+        </div>
+      </div>
+    </a-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import dayjs, { type Dayjs } from 'dayjs';
 import { message } from 'ant-design-vue';
 import { useFinanceReportStore } from '../stores/financeReportStore';
+import { usePermission } from '../composables/usePermission';
+import { PermissionCodes } from '../utils/permissions';
 import { useBreakpoint } from '../composables/useBreakpoint';
 import { formatDateTime } from '../utils/formatters';
 import { exportMultiSheetXlsx } from '../utils/xlsx';
@@ -165,6 +208,69 @@ const route = useRoute();
 const router = useRouter();
 const { shouldUseMobileLayout: isMobile } = useBreakpoint();
 const reportStore = useFinanceReportStore();
+const { hasPermission } = usePermission();
+const canEditCosts = computed(() => hasPermission(PermissionCodes.RentalUpdate));
+
+interface CostDraft {
+  id: string;
+  number: string;
+  currentShipping: number;
+  currentOther: number;
+  shippingCost?: number | null;
+  otherCost?: number | null;
+}
+
+const costSelection = ref<string[]>([]);
+const costDraft = ref<CostDraft[]>([]);
+const costDialogOpen = ref(false);
+const savingCosts = ref(false);
+const hasCostChanges = computed(() =>
+  costDraft.value.some(row => row.shippingCost != null || row.otherCost != null),
+);
+const costRowSelection = computed(() => canEditCosts.value ? {
+  selectedRowKeys: costSelection.value,
+  onChange: (keys: (string | number)[]) => { costSelection.value = keys.map(String); },
+} : undefined);
+
+function toggleCostSelection(id: string, checked: boolean) {
+  costSelection.value = checked
+    ? [...costSelection.value, id]
+    : costSelection.value.filter(selected => selected !== id);
+}
+
+function openCostDialog() {
+  if (costSelection.value.length > 100) {
+    message.warning('每次最多补录 100 张租赁单');
+    return;
+  }
+  const selected = new Set(costSelection.value);
+  costDraft.value = reportStore.details.filter(row => selected.has(row.rentalId)).map(row => ({
+    id: row.rentalId,
+    number: row.rentalNumber,
+    currentShipping: row.totalShippingFee,
+    currentOther: row.otherFee,
+  }));
+  costDialogOpen.value = costDraft.value.length > 0;
+}
+
+async function saveCosts() {
+  if (!hasCostChanges.value || savingCosts.value) return;
+  const items = costDraft.value
+    .filter(row => row.shippingCost != null || row.otherCost != null)
+    .map(row => ({ rentalId: row.id, shippingCost: row.shippingCost, otherCost: row.otherCost }));
+  savingCosts.value = true;
+  try {
+    await reportStore.updateCosts(items);
+    costDialogOpen.value = false;
+    message.success(`已保存 ${items.length} 张租赁单的成本`);
+    await loadReports();
+  } catch (err: any) {
+    message.error(err?.response?.data?.message || '成本保存失败');
+  } finally {
+    savingCosts.value = false;
+  }
+}
+
 const reportTab = readQueryString(route.query.tab);
 const activeTab = ref(reportTab === 'detail' ? 'detail' : 'summary');
 const range = ref<[Dayjs, Dayjs]>([
@@ -196,8 +302,8 @@ const detailColumns = [
   { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', width: 120 },
   { title: '总价', dataIndex: 'totalPrice', key: 'totalPrice', width: 110 },
   { title: '押金', dataIndex: 'deposit', key: 'deposit', width: 110 },
-  { title: '运费', dataIndex: 'totalShippingFee', key: 'totalShippingFee', width: 110 },
-  { title: '其他费用', dataIndex: 'otherFee', key: 'otherFee', width: 110 },
+  { title: '运费成本', dataIndex: 'totalShippingFee', key: 'totalShippingFee', width: 110 },
+  { title: '其他成本', dataIndex: 'otherFee', key: 'otherFee', width: 110 },
   { title: '核算金额', dataIndex: 'accountedAmount', key: 'accountedAmount', width: 120 },
   { title: '到账账户', dataIndex: 'paymentAccount', key: 'paymentAccount', width: 150 },
   { title: '物品数', dataIndex: 'itemCount', key: 'itemCount', width: 90 },
@@ -207,7 +313,7 @@ const detailColumns = [
 
 const formatDate = (value?: string | null) => formatDateTime(value, 'YYYY-MM-DD') || '';
 const formatMoney = (value?: number | null) =>
-  value === null || value === undefined ? '￥0.0' : `￥${Number(value).toFixed(1)}`;
+  value === null || value === undefined ? '￥0.00' : `￥${Number(value).toFixed(2)}`;
 const ownerShareExportLabel = (share: { ownerName?: string | null; itemShortId?: string | null; itemName?: string | null }) => {
   const ownerName = share.ownerName || '未指定所有人';
   return ownerName;
@@ -225,6 +331,7 @@ const syncReportQuery = async () => {
 };
 
 const loadReports = async () => {
+  costSelection.value = [];
   try {
     await reportStore.fetchReports(range.value?.[0]?.toISOString(), range.value?.[1]?.toISOString());
   } catch (err: any) {
@@ -244,8 +351,8 @@ const exportReport = async () => {
             已结束单数: summary.closedRentalCount,
             订单总额: summary.totalOrderAmount,
             押金合计: summary.totalDeposit,
-            运费合计: summary.totalShippingFee,
-            其他费用: summary.totalOtherFee,
+            运费成本合计: summary.totalShippingFee,
+            其他成本: summary.totalOtherFee,
             核算金额: summary.accountedAmount,
           },
           ...summary.categories.map(row => ({
@@ -272,8 +379,8 @@ const exportReport = async () => {
       创建时间: formatDate(row.createdAt),
       总价: row.totalPrice,
       押金: row.deposit,
-      运费: row.totalShippingFee,
-      其他费用: row.otherFee,
+      运费成本: row.totalShippingFee,
+      其他成本: row.otherFee,
       核算金额: row.accountedAmount,
       到账账户: row.paymentAccount || '未填写',
       物品数: row.itemCount,
@@ -323,7 +430,7 @@ const exportReport = async () => {
       参与人: name,
       建单分账: Number(s.creator.toFixed(1)),
       发货分账: Number(s.shipper.toFixed(1)),
-      物品所有分账: Number(s.owner.toFixed(1)),
+      所有人按单分成: Number(s.owner.toFixed(1)),
       平台技术分账: Number(s.tech.toFixed(1)),
       合计分账: Number(s.total.toFixed(1)),
     }));
@@ -338,7 +445,7 @@ const exportReport = async () => {
       建单人: row.creatorName || '',
       建单分账金额: row.creatorAmount,
       发货人分账明细: (row.shipperShares || []).map(s => `${s.shipperName || '未指定'}: ${s.amount.toFixed(1)}`).join('; '),
-      物品所有分账明细: (row.ownerShares || []).map(s => `${ownerShareExportLabel(s)}: ${s.amount.toFixed(1)}`).join('; '),
+      所有人按单分成明细: (row.ownerShares || []).map(s => `${ownerShareExportLabel(s)}: ${s.amount.toFixed(1)}`).join('; '),
       平台技术分账金额: row.technicianAmount,
     }));
 
@@ -458,5 +565,22 @@ onMounted(loadReports);
   .metric strong {
     font-size: 18px;
   }
+}
+
+.cost-toolbar { margin-bottom: 12px; }
+.cost-editor { max-height: 55vh; overflow-y: auto; }
+.cost-editor-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px;
+  align-items: end;
+  padding: 12px 2px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.cost-editor-row label { display: grid; gap: 4px; }
+.cost-editor-row .ant-input-number-affix-wrapper { width: 100%; }
+@media (max-width: 576px) {
+  .cost-editor-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cost-editor-row strong { grid-column: 1 / -1; }
 }
 </style>

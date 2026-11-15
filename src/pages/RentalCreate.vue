@@ -233,13 +233,12 @@
 
         <a-row :gutter="16">
           <a-col :xs="24" :span="8">
-            <a-form-item label="总价" required>
+            <a-form-item label="订单总价" required>
               <a-input-number
-                :value="calculatedTotalPrice"
-                disabled
+                v-model:value="form.totalPrice"
                 :min="0"
-                :step="0.1"
-                :precision="1"
+                :step="0.01"
+                :precision="2"
                 style="width: 100%"
               >
                 <template #prefix><DollarOutlined /></template>
@@ -257,28 +256,12 @@
               />
             </a-form-item>
           </a-col>
-          <a-col :xs="24" :span="8">
-            <a-form-item label="其他费用">
-              <a-input-number
-                v-model:value="form.otherFee"
-                :min="0"
-                :step="0.1"
-                :precision="1"
-                style="width: 100%"
-              />
-            </a-form-item>
-          </a-col>
         </a-row>
 
         <a-row :gutter="16">
           <a-col :xs="24" :span="8">
             <a-form-item label="默认收货地址">
               <a-input v-model:value="form.shippingAddress" placeholder="填写物流收货地址" />
-            </a-form-item>
-          </a-col>
-          <a-col :xs="24" :span="8">
-            <a-form-item label="核算金额">
-              <a-input :value="formatMoney(accountedAmount)" disabled />
             </a-form-item>
           </a-col>
         </a-row>
@@ -691,36 +674,6 @@
           </div>
         </template>
 
-        <div class="rental-price-panel">
-          <div class="rental-price-heading">
-            <div>
-              <div class="rental-price-title">逐件填写租赁价格</div>
-              <div class="section-subtitle">每件物品单独定价，系统自动汇总总价</div>
-            </div>
-            <a-tag color="processing">总价 {{ formatMoney(calculatedTotalPrice) }}</a-tag>
-          </div>
-          <a-empty v-if="selectedRentalPriceEntries.length === 0" description="请先选择租赁物品" />
-          <a-list v-else size="small" :data-source="selectedRentalPriceEntries" class="rental-price-list">
-            <template #renderItem="{ item }">
-              <a-list-item>
-                <div class="rental-price-entry">
-                  <div>
-                    <div>{{ item.label }}</div>
-                    <div class="rental-price-entry-meta">{{ item.meta }}</div>
-                  </div>
-                  <a-input-number
-                    v-model:value="itemPriceValues[item.key]"
-                    :min="0"
-                    :step="0.1"
-                    :precision="1"
-                    placeholder="0"
-                    style="width: 150px"
-                  />
-                </div>
-              </a-list-item>
-            </template>
-          </a-list>
-        </div>
       </section>
 
       <div v-if="!isMobile" class="desktop-action-bar">
@@ -861,14 +814,6 @@ interface RentalCreateConflictResponse {
 
 type RenterMatchView = 'exact' | 'fuzzy' | 'manual';
 
-interface RentalPriceEntry {
-  key: string;
-  label: string;
-  meta: string;
-  itemId?: string;
-  itemDefinitionId?: number;
-}
-
 const { shouldUseMobileLayout: isMobile } = useBreakpoint();
 const rentalStore = useRentalStore();
 const renterStore = useRenterStore();
@@ -889,7 +834,6 @@ const renterMatchView = ref<RenterMatchView>('exact');
 const selectionMode = ref<'item' | 'definition'>('item');
 const selectedItemIds = ref<string[]>([]);
 const definitionQuantities = reactive<Record<number, number>>({});
-const itemPriceValues = reactive<Record<string, number | null>>({});
 const submitting = ref(false);
 const defaultShipperLoading = ref(true);
 const assignedUsers = ref<string[]>([]);
@@ -925,7 +869,7 @@ const form = reactive({
   hasRenewalIntent: false,
   renewalIntentEndDate: null as Dayjs | null,
   deposit: null as number | null,
-  otherFee: 0,
+  totalPrice: null as number | null,
   platformOrderNo: '',
   paymentAccount: '',
   notes: '',
@@ -957,55 +901,6 @@ const deliveryProductColumns = [
   { title: '价格', key: 'fee', width: 150 },
   { title: '最晚发货日期（点击填入）', key: 'latestShipTime', width: 210 },
 ];
-
-const selectedRentalPriceEntries = computed<RentalPriceEntry[]>(() => {
-  if (selectionMode.value === 'item') {
-    return selectedItemIds.value.map(itemId => {
-      const item = itemStore.items.find(candidate => candidate.id === itemId);
-      const itemName = item?.itemDefinition?.name || item?.itemDefinitionName || '未命名物品';
-      return {
-        key: `item:${itemId}`,
-        itemId,
-        label: `${item?.shortId || itemId} - ${itemName}`,
-        meta: item?.warehouse?.name || item?.warehouseName || '具体物品',
-      };
-    });
-  }
-
-  return selectedDefinitionCartItems.value.flatMap(definition =>
-    Array.from({ length: Number(definitionQuantities[definition.id] || 0) }, (_, index) => ({
-      key: `definition:${definition.id}:${index}`,
-      itemDefinitionId: definition.id,
-      label: `${definition.name}（第 ${index + 1} 件）`,
-      meta: `${categoryMap.value[definition.categoryId] || '未分类'} · ${definition.unit || '-'}`,
-    }))
-  );
-});
-
-watch(
-  () => selectedRentalPriceEntries.value.map(entry => entry.key),
-  keys => {
-    const currentKeys = new Set(keys);
-    Object.keys(itemPriceValues).forEach(key => {
-      if (!currentKeys.has(key)) delete itemPriceValues[key];
-    });
-    keys.forEach(key => {
-      if (!(key in itemPriceValues)) itemPriceValues[key] = 0;
-    });
-  },
-  { immediate: true }
-);
-
-const calculatedTotalPrice = computed(() =>
-  selectedRentalPriceEntries.value.reduce(
-    (sum, entry) => sum + Number(itemPriceValues[entry.key] ?? 0),
-    0
-  )
-);
-
-const accountedAmount = computed(() =>
-  calculatedTotalPrice.value - Number(form.otherFee || 0)
-);
 
 const normalizePhone = (value?: string | null) => (value || '').replace(/\D/g, '');
 
@@ -1497,14 +1392,8 @@ const buildCreatePayload = (allowScheduleConflict = false): CreateRentalPayload 
     expectedReturnDate: toRentalDatePayload(form.expectedReturnDate),
     hasRenewalIntent: form.hasRenewalIntent,
     renewalIntentEndDate: form.hasRenewalIntent ? toRentalDatePayload(form.renewalIntentEndDate) : null,
-    totalPrice: calculatedTotalPrice.value,
-    itemPrices: selectedRentalPriceEntries.value.map(entry => ({
-      itemId: entry.itemId,
-      itemDefinitionId: entry.itemDefinitionId,
-      perItemPrice: Number(itemPriceValues[entry.key] ?? 0),
-    })),
+    totalPrice: Number(form.totalPrice),
     deposit: form.deposit,
-    otherFee: Number(form.otherFee || 0),
     shippingAddress: form.shippingAddress.trim() || undefined,
     platformOrderNo: form.platformOrderNo.trim() || undefined,
     paymentAccount: form.paymentAccount.trim() || undefined,
@@ -1584,6 +1473,10 @@ const showConflictModal = (payload: RentalCreateConflictResponse, originalPayloa
 };
 
 const submit = async () => {
+  if (form.totalPrice == null || !Number.isFinite(form.totalPrice) || form.totalPrice < 0) {
+    message.error('请输入有效的订单总价');
+    return;
+  }
   if (defaultShipperLoading.value) {
     message.info('正在加载默认发货人，请稍候');
     return;
@@ -1994,34 +1887,6 @@ const { visibleItems: visibleMobileItems, hasMore: hasMoreMobileItems, loadMore:
   border-radius: 8px;
 }
 
-.rental-price-panel {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
-}
-
-.rental-price-heading,
-.rental-price-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-}
-
-.rental-price-title {
-  font-weight: 600;
-}
-
-.rental-price-entry {
-  width: 100%;
-}
-
-.rental-price-entry-meta {
-  margin-top: 2px;
-  color: #8c8c8c;
-  font-size: 12px;
-}
-
 .delivery-estimate-panel {
   margin-top: 4px;
   padding: 14px;
@@ -2425,17 +2290,6 @@ const { visibleItems: visibleMobileItems, hasMore: hasMoreMobileItems, loadMore:
     width: 100%;
     max-width: 100%;
     min-width: 0;
-  }
-
-  .rental-price-heading,
-  .rental-price-entry {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .rental-price-entry .ant-input-number {
-    width: 100% !important;
   }
 
   .delivery-estimate-heading {
